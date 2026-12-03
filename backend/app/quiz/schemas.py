@@ -32,6 +32,9 @@ class QuizQuestion(BaseModel):
     context: list[str] = []  # 문제를 풀 때 볼 숫자·사실
     options: list[QuizOption]
     result: QuizResult | None = None  # 오늘 이미 푼 문제면 결과
+    concept: str = ""  # 이 문제가 다루는 개념 이름
+    review: bool = False  # 복습 문제인지 (전에 푼 개념을 다른 종목·숫자로 다시)
+    review_note: str | None = None  # 예: "11-25에 틀린 개념이에요"
 
 
 class TodayResponse(BaseModel):
@@ -60,6 +63,16 @@ class WrongItem(BaseModel):
     correct_label: str
 
 
+class ConceptStat(BaseModel):
+    tid: str
+    name: str
+    type_label: str
+    status: str  # review(다시 볼 개념) / learning(익히는 중) / mastered(익힘)
+    attempts: int
+    correct: int
+    next_due: datetime.date | None  # 다음 복습 날 (익힌 개념은 없음)
+
+
 class StatsResponse(BaseModel):
     total: int
     correct: int
@@ -68,3 +81,7 @@ class StatsResponse(BaseModel):
     by_type: list[TypeStat]
     recent_wrong: list[WrongItem]  # 다시 볼 것 (최근 틀린 문제)
     lines: list[str]  # 한 줄 돌아보기
+    concepts: list[ConceptStat] = []  # 배운 개념 진도표 (복습할 것 먼저)
+    total_concepts: int = 0  # 문제 은행의 개념 수
+    mastered: int = 0
+    due_today: int = 0  # 오늘까지 복습할 개념 수

@@ -417,3 +417,37 @@ PER_CHANGE = Template(
     ("PER이 높아졌다고 주가가 오른 건 아닐 수 있어요(이익이 줄어도 높아져요)",),
     "PER이 바뀌면 '주가 때문인지, 이익 때문인지' 나눠 보는 습관이 중요해요. 이익이 줄어 PER이 높아진 건 비싸진 게 아니라 벌이가 줄어든 거예요.",
 )
+
+
+# ── 개념 이름 (문제 틀 하나 = 개념 하나). 복습 일정과 "배운 개념" 진도표에 쓴다 ──────────
+
+CONCEPTS: dict[str, str] = {
+    "insider-know": "임원·대주주 지분 보고로 알 수 있는 것",
+    "insider-many": "임원 지분 보고가 많은 이유",
+    "dividend-when": "배당 기준일과 매수 시점",
+    "dividend-drop": "배당락",
+    "buyback-effect": "자사주 매입의 효과",
+    "treasury-sell": "자사주 처분 vs 소각",
+    "dilution-effect": "전환청구 → 주식 수 증가(희석)",
+    "contract-size": "공급 계약은 매출 대비 비율로",
+    "earnings-judge": "실적은 작년·예상치와 비교",
+    "capex-read": "시설 투자 읽기",
+    "block-holder": "5% 대량보유 보고",
+    "affiliate-deal": "계열사 거래 확인 점",
+    "rumor-answer": "조회공시·풍문 답변",
+    "accident-check": "중대재해 공시 확인 점",
+    "invest-other": "다른 회사 지분 투자 확인 점",
+    "ir-meaning": "기업설명회(IR) 공시",
+    "agm-check": "주주총회 안건",
+    "record-date": "권리 기준일",
+    "per-huge": "PER이 수백 배인 이유(작은 분모)",
+    "per-low-cycle": "업황 업종의 낮은 PER 함정",
+    "per-low": "PER이 낮은 이유들",
+    "per-high": "PER이 높은 이유들",
+    "per-move": "PER은 주가와 같이 움직인다",
+    "pbr-holding": "지주회사 PBR 읽기",
+    "report-down-buy": "목표가 하향 + 매수 유지",
+    "report-up": "목표가 상향의 의미",
+    "report-neutral": "'중립' 의견 읽기",
+    "per-change": "PER 변화: 주가 때문? 이익 때문?",
+}
