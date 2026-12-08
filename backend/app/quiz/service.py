@@ -5,7 +5,10 @@
 - 더 풀기(extra): 아무 유형·종목에서 새 문제 하나.
 - 채점(answer): qid(유형|종목|참조)로 문제를 다시 만들어 정답과 비교한다 (화면이 정답을 미리 알 수 없게).
   답은 마이데이터(my_record, kind=quiz)에 저장한다. 같은 날 같은 문제를 또 내면 처음 결과를 돌려준다.
-- 기록(stats): 맞힌 수, 연속 학습일, 유형별 정답률, 최근 틀린 문제(다시 볼 것).
+- 기록(stats): 맞힌 수, 연속 학습일, 유형별 정답률, 최근 틀린 문제(다시 볼 것), 배운 개념 진도표.
+- 복습(간격 반복, 2026-12-03): 문제 틀 하나 = 개념 하나. 틀린 개념은 1일 → 3일 → 7일 뒤에 **다른 종목·다른 숫자로**
+  다시 낸다. 처음부터 맞힌 개념은 7일 뒤 한 번 더 확인하고, 그것도 맞히면 '익힘'. 오늘의 3문제 중 최대 2개가 복습이고,
+  나머지는 아직 안 푼 개념을 먼저 낸다 (같은 개념만 반복되지 않게, 쉬운 개념은 빨리 졸업하게).
 """
 import json
 import random
@@ -16,9 +19,11 @@ from sqlalchemy.orm import Session
 from app.mydata import repository as mydata_repository
 from app.mydata.models import MyRecord
 from app.quiz import questions
-from app.quiz.questions import TYPES, Item
+from app.quiz.bank import CONCEPT_NOTES, CONCEPTS
+from app.quiz.questions import TID_TYPE, TYPES, Item
 from app.quiz.schemas import (
     AnswerRequest,
+    ConceptStat,
     QuizOption,
     QuizQuestion,
     QuizResult,
@@ -31,6 +36,12 @@ from app.stock import repository as stock_repository
 
 KIND = "quiz"
 DAILY = 3
+MAX_REVIEW = 2  # 오늘의 3문제 중 복습 문제는 최대 2개
+# 복습 간격: 단계(level)별로 다음 복습까지 며칠. level 3 = 익힘(더 복습 안 함)
+NEXT_DAYS = {0: 1, 1: 3, 2: 7}
+# 오늘의 문제는 만드는 데 몇 초 걸려서(여러 종목·유형을 시험해 본다) 하루 동안 메모리에 둔다.
+# 열쇠에 '어제까지 기록 수'를 넣어, 날이 바뀌거나 기록이 바뀌면 새로 만든다.
+_today_cache: dict[tuple, list[tuple[Item, str | None]]] = {}
 
 
 def _candidates(db: Session) -> list[str]:
@@ -57,20 +68,148 @@ def today(db: Session) -> TodayResponse:
     day = date.today()
     rng = random.Random(f"quiz-{day.isoformat()}")
     codes = _candidates(db)
+    records = _records(db)
+    # 오늘 고를 문제는 '어제까지' 기록으로 정한다 (오늘 답하는 동안 문제가 바뀌지 않게)
+    before = [r for r in records if r[1].get("day", "") < day.isoformat()]
+    key = (day.isoformat(), len(before), tuple(codes))
+    if key not in _today_cache:
+        _today_cache.clear()
+        _today_cache[key] = _pick_today(db, rng, codes, before, records)
+    answered = _answered_today(db)
+    out = []
+    for i, note in _today_cache[key]:
+        q = _to_question(i, answered.get(i.qid))
+        if note:
+            q.review, q.review_note = True, note
+        out.append(q)
+    return TodayResponse(day=day, questions=out, done=sum(1 for q in out if q.result))
+
+
+def _prefer_unused(codes: list[str], items: list[Item], rng: random.Random) -> list[str]:
+    """오늘 문제에 아직 안 나온 종목을 앞으로 (세 문제가 한 종목에 몰리지 않게)."""
+    used = {i.code for i in items}
+    shuffled = codes[:]
+    rng.shuffle(shuffled)
+    return [c for c in shuffled if c not in used] + [c for c in shuffled if c in used]
+
+
+def _pick_today(db: Session, rng: random.Random, codes: list[str], before: list, records: list) -> list[tuple[Item, str | None]]:
+    day = date.today()
+    states = _concept_states(before)
+    seen_qids = {c.get("qid") for _, c in records}
+    items: list[Item] = []
+    reviews: dict[str, str] = {}  # qid → 복습 안내
+
+    # 1) 복습할 개념 (예정일이 지난 것부터, 다른 종목·다른 숫자로)
+    due = sorted((st for st in states.values() if st["due"] and st["due"] <= day), key=lambda st: (st["due"], st["level"]))
+    for st in due:
+        if len(reviews) >= MAX_REVIEW:
+            break
+        item = _make_concept(db, rng, st["tid"], _prefer_unused(codes, items, rng), {i.qid for i in items} | seen_qids)
+        if item:
+            items.append(item)
+            reviews[item.qid] = _review_note(st)
+
+    # 2) 나머지는 아직 안 푼 개념 → 익히는 중인 개념 → 익힌 개념 순으로
     types = list(TYPES)
     rng.shuffle(types)
-    items: list[Item] = []
+    rank = lambda it: 0 if it.tid not in states else (2 if states[it.tid]["level"] >= 3 else 1)  # noqa: E731
+    used_types = {i.type for i in items}
     for qtype in types:
         if len(items) >= DAILY:
             break
-        shuffled = codes[:]
-        rng.shuffle(shuffled)
-        item = _make(db, rng, [qtype], shuffled, {i.qid for i in items})
-        if item:
-            items.append(item)
-    answered = _answered_today(db)
-    out = [_to_question(i, answered.get(i.qid)) for i in items]
-    return TodayResponse(day=day, questions=out, done=sum(1 for q in out if q.result))
+        if qtype in used_types:
+            continue
+        used_codes = {i.code for i in items}
+        pool = _make_many(db, rng, qtype, _prefer_unused(codes, items, rng), {i.qid for i in items} | seen_qids, 4)
+        if pool:
+            # 안 푼 개념 먼저, 같으면 오늘 아직 안 나온 종목 먼저
+            items.append(min(pool, key=lambda it: (rank(it), it.code in used_codes)))
+            used_types.add(qtype)
+    if len(items) < DAILY:  # 유형이 모자라면 겹쳐도 채운다
+        more = _make(db, rng, types, codes, {i.qid for i in items} | seen_qids)
+        if more:
+            items.append(more)
+
+    return [(i, reviews.get(i.qid)) for i in items]
+
+
+def _make_concept(db: Session, rng: random.Random, tid: str, codes: list[str], skip: set[str]) -> Item | None:
+    """그 개념의 문제를, 전에 안 푼 종목·데이터로 만든다."""
+    qtype = TID_TYPE.get(tid)
+    if not qtype:
+        return None
+    for code in codes:  # 순서는 부르는 쪽이 정한다 (오늘 안 나온 종목 먼저)
+        try:
+            item = questions.build(db, qtype, code, None, rng, want=tid)
+        except Exception as e:
+            db.rollback()
+            print(f"  복습 문제 만들기 실패({tid}, {code}): {e!r}")
+            item = None
+        if item and item.qid not in skip:
+            return item
+    return None
+
+
+def _make_many(db: Session, rng: random.Random, qtype: str, codes: list[str], skip: set[str], limit: int) -> list[Item]:
+    out: list[Item] = []
+    for code in codes:
+        if len(out) >= limit:
+            break
+        try:
+            item = questions.build(db, qtype, code, None, rng)
+        except Exception as e:
+            db.rollback()
+            print(f"  퀴즈 문제 만들기 실패({qtype}, {code}): {e!r}")
+            item = None
+        if item and item.qid not in skip:
+            out.append(item)
+    return out
+
+
+def _review_note(st: dict) -> str:
+    last = st["last_day"].strftime("%m-%d") if st["last_day"] else ""
+    if st["level"] == 0:
+        return f"{last}에 틀린 개념이에요. 이번엔 다른 종목·다른 숫자로 다시 나와요."
+    return f"{last}에 맞힌 개념이에요. 시간이 지나도 기억나는지 확인해요."
+
+
+def _records(db: Session) -> list[tuple]:
+    """퀴즈 기록 (오래된 것부터)."""
+    rows = [(r, json.loads(r.context_json or "{}")) for r in mydata_repository.find(db, KIND, None, None)]
+    return list(reversed(rows))
+
+
+def _tid_of(ctx: dict) -> str | None:
+    """기록에서 개념 이름. 예전 기록(tid 저장 전)은 qid의 참조값에서 꺼낸다."""
+    if ctx.get("tid"):
+        return ctx["tid"]
+    parts = (ctx.get("qid") or "").split("|")
+    if len(parts) != 3:
+        return None
+    qtype, _, ref = parts
+    tid = {"disclosure": ref.split(":")[-1], "valuation": ref, "report": ref.split(":")[-1], "per_change": "per-change"}.get(qtype)
+    return tid if tid in CONCEPTS else None
+
+
+def _concept_states(records: list[tuple]) -> dict[str, dict]:
+    """개념별 복습 단계. 틀리면 0단계(내일), 맞히면 한 단계씩(3일 → 7일 → 익힘). 처음부터 맞히면 7일 뒤 한 번만 확인."""
+    states: dict[str, dict] = {}
+    for _, c in records:
+        tid = _tid_of(c)
+        if not tid or not c.get("day"):
+            continue
+        d = date.fromisoformat(c["day"])
+        st = states.setdefault(tid, {"tid": tid, "level": -1, "due": None, "attempts": 0, "correct": 0, "last_day": None})
+        st["attempts"] += 1
+        st["last_day"] = d
+        if c.get("correct"):
+            st["correct"] += 1
+            st["level"] = 2 if st["level"] == -1 else min(st["level"] + 1, 3)
+        else:
+            st["level"] = 0
+        st["due"] = d + timedelta(days=NEXT_DAYS[st["level"]]) if st["level"] < 3 else None
+    return states
 
 
 def extra(db: Session, exclude: list[str]) -> QuizQuestion | None:
@@ -105,6 +244,7 @@ def answer(db: Session, req: AnswerRequest) -> QuizResult:
                 {
                     "qid": item.qid,
                     "type": item.type,
+                    "tid": item.tid,
                     "name": item.name,
                     "day": date.today().isoformat(),
                     "correct": result.correct,
@@ -150,6 +290,26 @@ def stats(db: Session) -> StatsResponse:
         if not c.get("correct")
     ][:5]
     total, correct = len(rows), sum(1 for _, c in rows if c.get("correct"))
+    states = _concept_states(list(reversed(rows)))
+    order = {"review": 0, "learning": 1, "mastered": 2}
+    concepts = sorted(
+        (
+            ConceptStat(
+                tid=st["tid"],
+                name=CONCEPTS[st["tid"]],
+                type_label=TYPES.get(TID_TYPE.get(st["tid"], ""), ""),
+                status="mastered" if st["level"] >= 3 else "review" if st["level"] == 0 else "learning",
+                attempts=st["attempts"],
+                correct=st["correct"],
+                next_due=st["due"],
+                explanation=CONCEPT_NOTES.get(st["tid"], ("", ()))[0],
+                checks=list(CONCEPT_NOTES.get(st["tid"], ("", ()))[1]),
+            )
+            for st in states.values()
+        ),
+        key=lambda c: (order[c.status], c.next_due or date.max),
+    )
+    due_today = sum(1 for c in concepts if c.next_due and c.next_due <= date.today())
     return StatsResponse(
         total=total,
         correct=correct,
@@ -158,6 +318,10 @@ def stats(db: Session) -> StatsResponse:
         by_type=by_type,
         recent_wrong=wrong,
         lines=_lines(total, correct, streak, by_type),
+        concepts=concepts,
+        total_concepts=len(CONCEPTS),
+        mastered=sum(1 for c in concepts if c.status == "mastered"),
+        due_today=due_today,
     )
 
 
@@ -215,6 +379,7 @@ def _to_question(item: Item, done: QuizResult | None) -> QuizQuestion:
         prompt=item.prompt,
         context=item.context,
         options=[QuizOption(key=k, label=lab) for k, lab in item.options],
+        concept=CONCEPTS.get(item.tid, ""),
     )
     if done:
         q.result = _result(item, done.chosen_key)  # 해설까지 다시 채운다

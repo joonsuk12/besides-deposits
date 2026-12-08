@@ -36,6 +36,13 @@ TYPES = {
     "per_change": "⏳ PER은 왜 바뀌었나",
 }
 DART = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo={}"
+# 개념(문제 틀) → 문제 유형. 복습할 개념을 다른 종목·다른 숫자로 다시 낼 때 쓴다
+TID_TYPE: dict[str, str] = (
+    {t.tid: "disclosure" for ts in bank.DISCLOSURE.values() for t in ts}
+    | {t.tid: "valuation" for t in (bank.PER_HUGE, bank.PER_LOW_CYCLE, bank.PER_LOW, bank.PER_HIGH, bank.PER_MOVE, bank.PBR_HOLDING)}
+    | {t.tid: "report" for t in (bank.REPORT_DOWN_BUY, bank.REPORT_UP, bank.REPORT_NEUTRAL)}
+    | {bank.PER_CHANGE.tid: "per_change"}
+)
 
 
 @dataclass
@@ -52,19 +59,21 @@ class Item:
     checks: list[str] = field(default_factory=list)
     note: str | None = None
     link: str | None = None
+    tid: str = ""  # 개념(문제 틀) 이름 — 복습 일정에 쓴다
 
     @property
     def qid(self) -> str:
         return f"{self.type}|{self.code}|{self.ref}"
 
 
-def build(db: Session, qtype: str, code: str, ref: str | None, rng: random.Random) -> Item | None:
-    """ref가 없으면 새로 고르고, 있으면 그 문제를 그대로 다시 만든다."""
+def build(db: Session, qtype: str, code: str, ref: str | None, rng: random.Random, want: str | None = None) -> Item | None:
+    """ref가 없으면 새로 고르고, 있으면 그 문제를 그대로 다시 만든다.
+    want(개념 이름)를 주면 그 개념의 문제만 만든다 (복습용). 이 종목으로 만들 수 없으면 None."""
     stock = stock_repository.find_stock(db, code)
     if stock is None or stock.market == "ETF":
         return None
     fn = {"disclosure": _disclosure, "valuation": _valuation, "report": _report, "per_change": _per_change}.get(qtype)
-    return fn(db, code, stock.name, ref, rng) if fn else None
+    return fn(db, code, stock.name, ref, rng, want) if fn else None
 
 
 def _key(qid: str, text: str) -> str:
@@ -78,8 +87,14 @@ def _from_template(
     """문제 틀에 값을 채우고 보기를 섞는다. 보기 key는 해시라 정답이 드러나지 않는다."""
     qid = f"{qtype}|{code}|{ref}"
     fill = lambda s: s.format(**values) if s else s  # noqa: E731
-    correct = fill(correct_text if correct_text is not None else t.correct)
-    wrongs = [fill(w) for w in (wrong_texts if wrong_texts is not None else t.wrongs)]
+    # 같은 개념이라도 문장을 바꿔 낸다 (복습 때 정답 문장을 외우지 않게). 고르는 난수는 qid로 정해서
+    # 채점할 때 문제를 다시 만들어도 같은 문장이 나온다.
+    vr = random.Random(f"{qid}|variant")
+    v = bank.VARIANTS.get(t.tid, {})
+    base_correct = correct_text if correct_text is not None else vr.choice((t.correct, *v.get("alt", ())))
+    base_wrongs = wrong_texts if wrong_texts is not None else vr.sample([*t.wrongs, *v.get("more", ())], 3)
+    correct = fill(base_correct)
+    wrongs = [fill(w) for w in base_wrongs]
     texts = [correct] + wrongs
     rng.shuffle(texts)
     options = [(_key(qid, x), x) for x in texts]
@@ -94,6 +109,7 @@ def _from_template(
         explanation=fill(t.explanation),
         checks=[fill(c) for c in t.checks],
         note=fill(t.note),
+        tid=t.tid,
         **extra,
     )
 
@@ -105,7 +121,7 @@ def _won(n: float) -> str:
 # ── 공시 해석 ──────────────────────────────────────────
 
 
-def _disclosure(db: Session, code: str, name: str, ref: str | None, rng: random.Random) -> Item | None:
+def _disclosure(db: Session, code: str, name: str, ref: str | None, rng: random.Random, want: str | None = None) -> Item | None:
     rows = disclosure_repository.find_by_stock(db, code, date.today() - timedelta(days=365))
     rows = [d for d in rows if not keypoints.is_correction(d.report_nm)]
     by_cat: dict[str, list] = {}
@@ -133,8 +149,13 @@ def _disclosure(db: Session, code: str, name: str, ref: str | None, rng: random.
             return None
     else:
         # 공시 종류를 먼저 고른다 (임원 보고처럼 수천 건인 종류만 계속 나오지 않게)
-        cat = rng.choice(sorted(by_cat))
-        templates = [t for t in bank.DISCLOSURE[cat] if usable(cat, t)]
+        cats = sorted(by_cat)
+        if want:  # 복습: 그 개념이 들어 있는 공시 종류만
+            cats = [c for c in cats if any(t.tid == want and usable(c, t) for t in bank.DISCLOSURE[c])]
+            if not cats:
+                return None
+        cat = rng.choice(cats)
+        templates = [t for t in bank.DISCLOSURE[cat] if usable(cat, t) and (not want or t.tid == want)]
         if not templates:
             return None
         t = rng.choice(templates)
@@ -146,7 +167,7 @@ def _disclosure(db: Session, code: str, name: str, ref: str | None, rng: random.
 # ── PER·PBR 해석 ───────────────────────────────────────
 
 
-def _valuation(db: Session, code: str, name: str, ref: str | None, rng: random.Random) -> Item | None:
+def _valuation(db: Session, code: str, name: str, ref: str | None, rng: random.Random, want: str | None = None) -> Item | None:
     v = valuation_service.get_by_stock(db, code)
     if not v.available:
         return None
@@ -167,7 +188,7 @@ def _valuation(db: Session, code: str, name: str, ref: str | None, rng: random.R
         situations[bank.PBR_HOLDING.tid] = bank.PBR_HOLDING
     if not situations:
         return None
-    tid = ref if ref else rng.choice(sorted(situations))
+    tid = ref or want or rng.choice(sorted(situations))
     t = situations.get(tid)
     if t is None:
         return None
@@ -191,7 +212,7 @@ def _valuation(db: Session, code: str, name: str, ref: str | None, rng: random.R
 # ── 리포트 해석 ─────────────────────────────────────────
 
 
-def _report(db: Session, code: str, name: str, ref: str | None, rng: random.Random) -> Item | None:
+def _report(db: Session, code: str, name: str, ref: str | None, rng: random.Random, want: str | None = None) -> Item | None:
     reports = [r for r in report_repository.find_by_stock(db, code, 40) if r.write_date >= date.today() - timedelta(days=180)]
     cands: list[tuple] = []  # (report, template, prev)
     for r in reports:
@@ -205,6 +226,8 @@ def _report(db: Session, code: str, name: str, ref: str | None, rng: random.Rand
     if ref:
         nid, tid = ref.split(":")
         cands = [c for c in cands if c[0].nid == nid and c[1].tid == tid]
+    elif want:
+        cands = [c for c in cands if c[1].tid == want]
     if not cands:
         return None
     if ref:
@@ -226,7 +249,9 @@ def _report(db: Session, code: str, name: str, ref: str | None, rng: random.Rand
 # ── PER은 왜 바뀌었나 ──────────────────────────────────
 
 
-def _per_change(db: Session, code: str, name: str, ref: str | None, rng: random.Random) -> Item | None:
+def _per_change(db: Session, code: str, name: str, ref: str | None, rng: random.Random, want: str | None = None) -> Item | None:
+    if want and want != bank.PER_CHANGE.tid:
+        return None
     annual = {a.year: a for a in valuation_repository.find_annual(db, code)}
     shares = valuation_service.split_adjusted_shares(db, code)
     year_end: dict[int, int] = {}

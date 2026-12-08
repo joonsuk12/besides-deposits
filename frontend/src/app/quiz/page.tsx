@@ -2,6 +2,7 @@
 // 오늘의 퀴즈 (주소: /quiz). 내 관심종목의 실제 공시·지표·리포트로 "읽는 법"을 묻는 정답 있는 문제를 하루 3개.
 // 주가 방향을 맞히는 문제는 내지 않는다 (2026-11-25 타임머신 평가: 운에 가깝다). 타임머신은 "그때 사실 읽기" 유형으로 들어왔다.
 // 답하면 바로 정답·해설이 나오고, 기록은 마이데이터에 쌓여 연속 학습일·유형별 정답률로 보인다.
+// 복습(2026-12-03): 틀린 개념은 1·3·7일 뒤 다른 종목·숫자로 다시 나오고(🔁 복습), 아래 '배운 개념'에서 개념별 상태를 본다.
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -44,10 +45,12 @@ function QuestionCard({
       <div className={styles["head"]}>
         <span className={styles["num"]}>Q{index + 1}</span>
         <span className={styles["type"]}>{q.type_label}</span>
+        {q.review && <span className={styles["review-badge"]}>🔁 복습</span>}
         <Link href={`/${q.stock_code}`} className={styles["stock"]}>
           {q.stock_name}
         </Link>
       </div>
+      {q.review_note && <p className={styles["review-note"]}>{q.review_note}</p>}
       <p className={styles["prompt"]}>{q.prompt}</p>
       {q.context.length > 0 && (
         <ul className={styles["context"]}>
@@ -88,6 +91,12 @@ function QuestionCard({
             </>
           )}
           {r.note && <p className={styles["note"]}>💡 {r.note}</p>}
+          {q.concept && (
+            <p className={styles["concept"]}>
+              📘 배운 개념: <b>{q.concept}</b>
+              {r.correct ? " — 며칠 뒤 한 번 더 확인해요" : " — 내일 다른 종목으로 다시 나와요"}
+            </p>
+          )}
           {r.link && (
             <a href={r.link} target="_blank" rel="noreferrer" className={styles["link"]}>
               공시 원문 보기 ↗
@@ -195,6 +204,47 @@ export default function QuizPage() {
             <span className={styles["muted"]}>지금 만들 수 있는 문제를 다 풀었어요. 내일 새 문제가 나와요.</span>
           )}
         </div>
+      )}
+
+      {stats && stats.concepts.length > 0 && (
+        <section className={`ui-card ${styles["review"]}`}>
+          <h2>📘 배운 개념</h2>
+          <p className={styles["muted"]}>
+            문제 은행 개념 {stats.total_concepts}개 중 {stats.concepts.length}개를 만났고, {stats.mastered}개를
+            익혔어요.
+            {stats.due_today > 0 &&
+              ` 복습할 때가 된 개념이 ${stats.due_today}개예요 (오늘의 문제에 하루 최대 2개씩 나와요).`}{" "}
+            틀린 개념은 1일·3일·7일 뒤에 다른 종목·다른 문장으로 다시 나와요. 개념을 누르면 설명이 펼쳐져요.
+          </p>
+          <ul className={styles["concepts"]}>
+            {stats.concepts.map((c) => (
+              <li key={c.tid}>
+                <details>
+                  <summary>
+                    <span className={`${styles["cstatus"]} ${styles[c.status]}`}>
+                      {c.status === "mastered" ? "✅ 익힘" : c.status === "review" ? "🔁 다시 볼 것" : "🌱 익히는 중"}
+                    </span>
+                    <span className={styles["cname"]}>{c.name}</span>
+                    <span className={styles["cmeta"]}>
+                      {c.correct}/{c.attempts}
+                      {c.next_due && ` · 다음 ${c.next_due.slice(5).replace("-", "/")}`}
+                    </span>
+                  </summary>
+                  <div className={styles["cnote"]}>
+                    <p>{c.explanation}</p>
+                    {c.checks.length > 0 && (
+                      <ul>
+                        {c.checks.map((x) => (
+                          <li key={x}>{x}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {stats && stats.recent_wrong.length > 0 && (

@@ -215,3 +215,112 @@
   color: var(--mint);
   font-size: var(--fs-sm);
 }
+
+/* 복습 문제 표시 */
+.review-badge {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.review-note {
+  margin: 8px 0 0;
+  color: var(--warn);
+  font-size: var(--fs-sm);
+}
+
+.concept {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  color: var(--text-2);
+}
+
+/* 배운 개념 진도표 */
+.concepts {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-md);
+}
+
+.concepts > li {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.concepts summary {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.concepts summary::-webkit-details-marker {
+  display: none;
+}
+
+.concepts summary:hover .cname {
+  color: var(--mint);
+}
+
+/* 개념 노트 (펼친 설명) */
+.cnote {
+  margin: 6px 0 4px 104px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.cnote p {
+  margin: 0;
+}
+
+.cnote ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 560px) {
+  .cnote {
+    margin-left: 0;
+  }
+}
+
+.cstatus {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.cstatus.mastered {
+  color: var(--mint);
+}
+
+.cstatus.review {
+  color: var(--warn);
+}
+
+.cstatus.learning {
+  color: var(--text-2);
+}
+
+.cname {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmeta {
+  color: var(--sub);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}

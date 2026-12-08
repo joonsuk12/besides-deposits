@@ -402,6 +402,9 @@ export type QuizQuestion = {
   context: string[];
   options: Option[];
   result: QuizResult | null;
+  concept: string;
+  review: boolean;
+  review_note: string | null;
 };
 export type QuizToday = { day: string; questions: QuizQuestion[]; done: number };
 export type QuizStats = {
@@ -412,6 +415,20 @@ export type QuizStats = {
   by_type: { type: string; label: string; total: number; correct: number }[];
   recent_wrong: { created_at: string; type_label: string; stock_name: string; prompt: string; correct_label: string }[];
   lines: string[];
+  concepts: {
+    tid: string;
+    name: string;
+    type_label: string;
+    status: "review" | "learning" | "mastered";
+    attempts: number;
+    correct: number;
+    next_due: string | null;
+    explanation: string;
+    checks: string[];
+  }[];
+  total_concepts: number;
+  mastered: number;
+  due_today: number;
 };
 export const fetchQuizToday = () => request<QuizToday>("/quiz/today");
 export const fetchQuizStats = () => request<QuizStats>("/quiz/stats");
