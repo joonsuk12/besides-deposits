@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.mydata import repository as mydata_repository
 from app.mydata.models import MyRecord
 from app.quiz import questions
-from app.quiz.bank import CONCEPTS
+from app.quiz.bank import CONCEPT_NOTES, CONCEPTS
 from app.quiz.questions import TID_TYPE, TYPES, Item
 from app.quiz.schemas import (
     AnswerRequest,
@@ -302,6 +302,8 @@ def stats(db: Session) -> StatsResponse:
                 attempts=st["attempts"],
                 correct=st["correct"],
                 next_due=st["due"],
+                explanation=CONCEPT_NOTES.get(st["tid"], ("", ()))[0],
+                checks=list(CONCEPT_NOTES.get(st["tid"], ("", ()))[1]),
             )
             for st in states.values()
         ),

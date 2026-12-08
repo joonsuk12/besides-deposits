@@ -212,20 +212,35 @@ export default function QuizPage() {
           <p className={styles["muted"]}>
             문제 은행 개념 {stats.total_concepts}개 중 {stats.concepts.length}개를 만났고, {stats.mastered}개를
             익혔어요.
-            {stats.due_today > 0 && ` 오늘 복습할 개념이 ${stats.due_today}개 있어요.`} 틀린 개념은 1일·3일·7일 뒤에
-            다른 종목으로 다시 나와요.
+            {stats.due_today > 0 &&
+              ` 복습할 때가 된 개념이 ${stats.due_today}개예요 (오늘의 문제에 하루 최대 2개씩 나와요).`}{" "}
+            틀린 개념은 1일·3일·7일 뒤에 다른 종목·다른 문장으로 다시 나와요. 개념을 누르면 설명이 펼쳐져요.
           </p>
           <ul className={styles["concepts"]}>
             {stats.concepts.map((c) => (
               <li key={c.tid}>
-                <span className={`${styles["cstatus"]} ${styles[c.status]}`}>
-                  {c.status === "mastered" ? "✅ 익힘" : c.status === "review" ? "🔁 다시 볼 것" : "🌱 익히는 중"}
-                </span>
-                <span className={styles["cname"]}>{c.name}</span>
-                <span className={styles["cmeta"]}>
-                  {c.correct}/{c.attempts}
-                  {c.next_due && ` · 다음 ${c.next_due.slice(5).replace("-", "/")}`}
-                </span>
+                <details>
+                  <summary>
+                    <span className={`${styles["cstatus"]} ${styles[c.status]}`}>
+                      {c.status === "mastered" ? "✅ 익힘" : c.status === "review" ? "🔁 다시 볼 것" : "🌱 익히는 중"}
+                    </span>
+                    <span className={styles["cname"]}>{c.name}</span>
+                    <span className={styles["cmeta"]}>
+                      {c.correct}/{c.attempts}
+                      {c.next_due && ` · 다음 ${c.next_due.slice(5).replace("-", "/")}`}
+                    </span>
+                  </summary>
+                  <div className={styles["cnote"]}>
+                    <p>{c.explanation}</p>
+                    {c.checks.length > 0 && (
+                      <ul>
+                        {c.checks.map((x) => (
+                          <li key={x}>{x}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </details>
               </li>
             ))}
           </ul>

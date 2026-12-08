@@ -423,6 +423,8 @@ export type QuizStats = {
     attempts: number;
     correct: number;
     next_due: string | null;
+    explanation: string;
+    checks: string[];
   }[];
   total_concepts: number;
   mastered: number;

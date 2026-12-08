@@ -87,8 +87,14 @@ def _from_template(
     """문제 틀에 값을 채우고 보기를 섞는다. 보기 key는 해시라 정답이 드러나지 않는다."""
     qid = f"{qtype}|{code}|{ref}"
     fill = lambda s: s.format(**values) if s else s  # noqa: E731
-    correct = fill(correct_text if correct_text is not None else t.correct)
-    wrongs = [fill(w) for w in (wrong_texts if wrong_texts is not None else t.wrongs)]
+    # 같은 개념이라도 문장을 바꿔 낸다 (복습 때 정답 문장을 외우지 않게). 고르는 난수는 qid로 정해서
+    # 채점할 때 문제를 다시 만들어도 같은 문장이 나온다.
+    vr = random.Random(f"{qid}|variant")
+    v = bank.VARIANTS.get(t.tid, {})
+    base_correct = correct_text if correct_text is not None else vr.choice((t.correct, *v.get("alt", ())))
+    base_wrongs = wrong_texts if wrong_texts is not None else vr.sample([*t.wrongs, *v.get("more", ())], 3)
+    correct = fill(base_correct)
+    wrongs = [fill(w) for w in base_wrongs]
     texts = [correct] + wrongs
     rng.shuffle(texts)
     options = [(_key(qid, x), x) for x in texts]

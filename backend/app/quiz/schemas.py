@@ -71,6 +71,8 @@ class ConceptStat(BaseModel):
     attempts: int
     correct: int
     next_due: datetime.date | None  # 다음 복습 날 (익힌 개념은 없음)
+    explanation: str = ""  # 개념 노트 (눌러서 펼쳐 보는 설명)
+    checks: list[str] = []  # 이 개념에서 확인할 것
 
 
 class StatsResponse(BaseModel):

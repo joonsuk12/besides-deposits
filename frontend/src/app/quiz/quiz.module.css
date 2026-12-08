@@ -249,13 +249,51 @@
   font-size: var(--fs-md);
 }
 
-.concepts li {
+.concepts > li {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.concepts summary {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 4px 0;
-  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  list-style: none;
+}
+
+.concepts summary::-webkit-details-marker {
+  display: none;
+}
+
+.concepts summary:hover .cname {
+  color: var(--mint);
+}
+
+/* 개념 노트 (펼친 설명) */
+.cnote {
+  margin: 6px 0 4px 104px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.cnote p {
+  margin: 0;
+}
+
+.cnote ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 560px) {
+  .cnote {
+    margin-left: 0;
+  }
 }
 
 .cstatus {
